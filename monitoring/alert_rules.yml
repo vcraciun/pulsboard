@@ -1,0 +1,20 @@
+groups:
+  - name: pulsboard-laborator
+    rules:
+      - alert: PulseBoardTargetDown
+        expr: pulsboard_worker_target_up == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "O țintă PulseBoard nu este disponibilă"
+          description: "Ultima verificare a țintei {{ $labels.target_id }} a eșuat. Verifică starea target-ului și logurile workerului."
+
+      - alert: PulseBoardWorkerNoSuccess
+        expr: time() - pulsboard_worker_last_success_timestamp_seconds > 120
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Workerul PulseBoard nu mai finalizează iterații"
+          description: "Nu există o iterație reușită de peste două minute. Verifică workerul și PostgreSQL."

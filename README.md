@@ -1,0 +1,95 @@
+# PulseBoard
+
+Proiect didactic pentru un curs DevOps: un API Flask și un worker HTTP verifică disponibilitatea unor URL-uri, iar rezultatele sunt păstrate în PostgreSQL. Nu sunt necesare date voluminoase, servicii externe sau GPU.
+
+Componentele sunt aceeași imagine Docker non-root:
+
+- **web** — Flask + Gunicorn, API pe portul `8000`;
+- **worker** — Requests + PostgreSQL, verificări la 30 de secunde și metrici Prometheus pe `8001`;
+- **db** — PostgreSQL 16, cu volum persistent în Compose;
+- **monitoring** — Prometheus și Grafana, opționale prin profilul Compose `monitoring`.
+
+## Cerințe
+
+Pentru cea mai simplă rulare sunt suficiente Docker Engine și Docker Compose v2. Pentru testele locale sunt necesare Python 3.12 și dependențele din `requirements-dev.txt`.
+
+## Pornire rapidă cu Docker Compose
+
+```bash
+cp .env.example .env
+# Schimbă placeholder-ele din .env înainte de orice utilizare partajată.
+docker compose up --build -d db web worker
+./scripts/healthcheck.sh
+```
+
+Pe Windows, scripturile Bash pot fi rulate din Git Bash/WSL, sau verificările pot fi făcu direct cu `curl`.
+
+Adaugă o țintă și consultă rezultatele:
+
+```bash
+curl -X POST http://localhost:8000/api/targets \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Example","url":"https://example.com"}'
+
+curl http://localhost:8000/api/targets
+curl 'http://localhost:8000/api/targets/1/checks?limit=10'
+```
+
+Workerul face o verificare imediat la pornire și apoi la intervalul configurat (`30` secunde implicit), cu timeout de `5` secunde. Un status HTTP între 200 și 399 este considerat succes; erorile de rețea și celelalte statusuri sunt salvate ca eșecuri.
+
+Oprire:
+
+```bash
+docker compose --profile monitoring down
+# Șterge și datele locale, numai dacă acest lucru este intenționat:
+docker compose --profile monitoring down -v
+```
+
+## API și sonde
+
+| Metodă | Cale | Rol |
+|---|---|---|
+| GET | `/health` | Liveness; nu interoghează baza de date |
+| GET | `/ready` | Readiness; execută `SELECT 1` în PostgreSQL |
+| GET | `/metrics` | Metrici Prometheus ale API-ului |
+| GET | `/api/targets` | Lista țintelor |
+| POST | `/api/targets` | Creează o țintă cu JSON `{"name":"...","url":"https://..."}` |
+| GET | `/api/targets/<id>/checks` | Ultimele verificări; `limit` implicit 50, maximum 200 |
+
+Metricile workerului sunt la `http://localhost:8001/metrics`. Sunt expuse, între altele, `pulsboard_http_requests_total`, `pulsboard_http_request_duration_seconds`, `pulsboard_worker_checks_total`, `pulsboard_worker_check_duration_seconds`, `pulsboard_worker_targets_checked` și `pulsboard_worker_target_up`.
+
+## Demo S1 fără PostgreSQL
+
+Pentru primul laborator Docker, aplicația poate porni izolat cu `PULSBOARD_INIT_DB=false`. În acest mod este verificat numai `/health`; `/ready` și API-ul necesită în continuare PostgreSQL. Valoarea implicită `true` rămâne neschimbată pentru Compose și deployment.
+
+## Teste unitare fără PostgreSQL real
+
+Testele folosesc clientul de test Flask și duble pentru funcțiile de acces la date; nu deschid conexiuni PostgreSQL sau HTTP externe.
+
+```bash
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+## Monitorizare locală
+
+```bash
+docker compose --profile monitoring up --build -d
+```
+
+- Prometheus: `http://localhost:9090`;
+- Grafana: `http://localhost:3000`, utilizatorul și parola din `.env`.
+
+Prometheus colectează `web:8000/metrics` și `worker:8001/metrics`. Datasource-ul și dashboardul **PulseBoard - privire de ansamblu** sunt provisionate automat din `monitoring/grafana/provisioning`. Regulile din `monitoring/alert_rules.yml` sunt vizibile în pagina Prometheus **Alerts**; notificările externe și Alertmanager nu sunt configurate în laborator.
+
+## Limite intenționate și recomandări
+
+- Proiectul nu configurează TLS, autentificare API sau limitarea ratelor; nu expune API-ul nemodificat pe Internet în producție.
+- Workerul poate accesa URL-uri interne dacă sunt adăugate ca ținte (risc SSRF). Într-un mediu real sunt necesare validare de rețea, politici de egress și autentificare.
+- Secreturile din `.env.example`, kind și Helm sunt exclusiv placeholdere. Compose și manifestele nu sunt un secret manager.
+- PostgreSQL din kind/Helm nu are backup sau volum persistent; Compose are volum local, dar nu backup automat.
+- Un singur worker evită verificări duplicate. Scalarea workerului ar necesita planificare distribuită sau blocări.
+- Metricile nu sunt autentificate, iar porturile Prometheus/Grafana sunt publicate doar pentru laboratorul local.
