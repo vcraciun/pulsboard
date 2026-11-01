@@ -45,6 +45,22 @@ docker compose --profile monitoring down
 docker compose --profile monitoring down -v
 ```
 
+## Demo opțional Docker Swarm
+
+`stack.yaml` este destinat unui laborator Swarm cu imaginea deja construită sau publicată. Nu include directive `build` sau `depends_on`, care nu sunt folosite de Swarm.
+
+```bash
+docker build -t pulsboard:local .
+docker swarm init
+docker stack deploy -c stack.yaml pulsboard
+docker stack services pulsboard
+# Curățenie numai după încheierea demo-ului:
+docker stack rm pulsboard
+docker swarm leave --force
+```
+
+Pe un cluster cu mai multe noduri, folosește o imagine dintr-un registry accesibil tuturor nodurilor. Baza de date rămâne pe manager doar pentru simplificarea laboratorului.
+
 ## API și sonde
 
 | Metodă | Cale | Rol |

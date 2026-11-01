@@ -1,0 +1,58 @@
+services:
+  web:
+    image: ${PULSBOARD_IMAGE:-pulsboard}:${PULSBOARD_TAG:-local}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pulsboard}:${POSTGRES_PASSWORD:-pulsboard_dev}@db:5432/${POSTGRES_DB:-pulsboard}
+      PULSBOARD_INIT_DB: "true"
+    ports:
+      - "8000:8000"
+    networks: [private]
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+
+  worker:
+    image: ${PULSBOARD_IMAGE:-pulsboard}:${PULSBOARD_TAG:-local}
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pulsboard}:${POSTGRES_PASSWORD:-pulsboard_dev}@db:5432/${POSTGRES_DB:-pulsboard}
+      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-30}
+      CHECK_TIMEOUT_SECONDS: ${CHECK_TIMEOUT_SECONDS:-5}
+      WORKER_METRICS_PORT: "8001"
+    networks: [private]
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pulsboard}
+      POSTGRES_USER: ${POSTGRES_USER:-pulsboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulsboard_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+networks:
+  private:
+    driver: overlay
+
+volumes:
+  postgres_data:
