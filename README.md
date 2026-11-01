@@ -162,6 +162,36 @@ ansible-playbook -i ansible/inventory.ini ansible/playbook.yml
 
 Pentru imagini GHCR private, autentifică mai întâi Docker pe server. Parola minimă cerută de playbook este de 16 caractere; valorile nu sunt afișate în logurile taskului care scrie `.env`.
 
+## CI/CD, deploy și rollback
+
+Workflow-ul `.github/workflows/ci-cd.yml` are trei etape:
+
+1. teste unitare;
+2. build Docker și scanare Trivy pentru vulnerabilități HIGH/CRITICAL remediate;
+3. pe `main`, publicare în GHCR cu taguri `sha-<commit>` și `latest`, apoi deploy prin mediul protejat GitHub `production`.
+
+Configurează environment-ul `production` cu aprobare, variabilele `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH` și secretele `DEPLOY_SSH_PRIVATE_KEY` și `DEPLOY_KNOWN_HOSTS`. `DEPLOY_KNOWN_HOSTS` conține cheia publică a serverului, obținută printr-un canal verificat de administrator; nu o accepta oarbă la prima conexiune. Serverul trebuie să conțină `compose.yaml`, `.env` și configurația de monitorizare (de exemplu, instalate prin Ansible). Pipeline-ul nu include parole în URL-uri sau comenzi SSH.
+
+Deploy manual, cu aceleași variabile de mediu:
+
+```bash
+export DEPLOY_HOST=server.example.com
+export DEPLOY_USER=root
+export DEPLOY_PATH=/opt/pulsboard
+export PULSBOARD_IMAGE=ghcr.io/organizatie/pulsboard
+export PULSBOARD_TAG=sha-COMMIT
+./scripts/deploy.sh
+```
+
+Rollback la o imagine care există încă în registry:
+
+```bash
+export PULSBOARD_IMAGE=ghcr.io/organizatie/pulsboard
+./scripts/rollback.sh sha-COMMIT_ANTERIOR
+```
+
+Healthcheck-ul poate fi sărit doar controlat, cu `RUN_HEALTHCHECK=false`, sau poate folosi alt URL prin `HEALTHCHECK_URL`.
+
 ## Limite intenționate și recomandări
 
 - Proiectul nu configurează TLS, autentificare API sau limitarea ratelor; nu expune API-ul nemodificat pe Internet în producție.
