@@ -1,0 +1,86 @@
+---
+- name: Pregătește și pornește PulseBoard
+  hosts: pulsboard
+  become: true
+  gather_facts: true
+  vars:
+    deploy_path: /opt/pulsboard
+    pulsboard_image: "{{ lookup('env', 'PULSBOARD_IMAGE') | default('pulsboard', true) }}"
+    pulsboard_tag: "{{ lookup('env', 'PULSBOARD_TAG') | default('local', true) }}"
+    postgres_password: "{{ lookup('env', 'POSTGRES_PASSWORD') }}"
+    grafana_password: "{{ lookup('env', 'GF_SECURITY_ADMIN_PASSWORD') }}"
+
+  pre_tasks:
+    - name: Verifică prezența secretelor furnizate din mediu
+      ansible.builtin.assert:
+        that:
+          - postgres_password | length >= 16
+          - grafana_password | length >= 16
+        fail_msg: Setează POSTGRES_PASSWORD și GF_SECURITY_ADMIN_PASSWORD (minimum 16 caractere).
+      no_log: true
+
+  tasks:
+    - name: Instalează Docker, Compose și UFW
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+          - ufw
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Activează Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Permite doar porturile necesare prin UFW
+      ansible.builtin.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop:
+        - "22"
+        - "8000"
+
+    - name: Activează UFW fără a reseta regulile existente
+      ansible.builtin.ufw:
+        state: enabled
+
+    - name: Creează directorul aplicației
+      ansible.builtin.file:
+        path: "{{ deploy_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Copiază definiția Compose
+      ansible.builtin.copy:
+        src: ../compose.yaml
+        dest: "{{ deploy_path }}/compose.yaml"
+        mode: "0640"
+
+    - name: Copiază configurația de monitorizare
+      ansible.builtin.copy:
+        src: ../monitoring/
+        dest: "{{ deploy_path }}/monitoring/"
+
+    - name: Scrie configurația Compose fără a afișa secretele
+      ansible.builtin.template:
+        src: .env.j2
+        dest: "{{ deploy_path }}/.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Asigură starea dorită a serviciilor Compose
+      ansible.builtin.command: docker compose up -d --remove-orphans
+      args:
+        chdir: "{{ deploy_path }}"
+      environment:
+        PULSBOARD_IMAGE: "{{ pulsboard_image }}"
+        PULSBOARD_TAG: "{{ pulsboard_tag }}"
+      register: compose_up
+      changed_when: "'Started' in compose_up.stdout or 'Created' in compose_up.stdout or 'Recreated' in compose_up.stdout"

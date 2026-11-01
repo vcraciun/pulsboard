@@ -130,6 +130,38 @@ kubectl -n pulsboard port-forward service/pulsboard-pulsboard-web 8000:8000
 
 `values-dev.yaml` folosește o replică web, un NodePort și parole placeholder. Pentru alte medii, schimbă imaginea, parola și politicile de acces; ideal, secretul trebuie furnizat printr-un manager dedicat, nu prin Git.
 
+## Hetzner Cloud cu Terraform
+
+`terraform/` declară un server Ubuntu 24.04, o cheie SSH existentă și un firewall pentru SSH/API. Nu rulează automat `apply`.
+
+```bash
+cd terraform
+export TF_VAR_hcloud_token='tokenul-furnizat-la-rulare'
+cp terraform.tfvars.example terraform.tfvars
+# Editează cheia SSH și CIDR-urile; nu trimite terraform.tfvars în Git.
+terraform init
+terraform plan
+terraform apply
+```
+
+Costurile și crearea resurselor apar numai după `apply`. Restricționează `allowed_ssh_cidrs` la IP-ul propriu. Tokenul trebuie transmis prin mediu sau printr-un secret manager, nu salvat în Git.
+
+## Configurare și deploy cu Ansible
+
+Exemplul este pentru Ubuntu 24.04 și instalează pachetele Ubuntu `docker.io`, `docker-compose-v2` și `ufw`. Copiază Compose/monitorizarea, scrie `.env` cu permisiuni restrictive și asigură serviciile pornite. Taskurile APT, Docker și UFW sunt idempotente.
+
+```bash
+cp ansible/inventory.ini.example ansible/inventory.ini
+# Editează IP-ul și utilizatorul.
+export POSTGRES_PASSWORD='o-parola-lunga-generata-local'
+export GF_SECURITY_ADMIN_PASSWORD='alta-parola-lunga-generata-local'
+export PULSBOARD_IMAGE='ghcr.io/organizatie/pulsboard'
+export PULSBOARD_TAG='sha-COMMIT'
+ansible-playbook -i ansible/inventory.ini ansible/playbook.yml
+```
+
+Pentru imagini GHCR private, autentifică mai întâi Docker pe server. Parola minimă cerută de playbook este de 16 caractere; valorile nu sunt afișate în logurile taskului care scrie `.env`.
+
 ## Limite intenționate și recomandări
 
 - Proiectul nu configurează TLS, autentificare API sau limitarea ratelor; nu expune API-ul nemodificat pe Internet în producție.
