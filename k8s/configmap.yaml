@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsboard-config
+  namespace: pulsboard
+data:
+  POSTGRES_DB: pulsboard
+  POSTGRES_USER: pulsboard
+  POSTGRES_HOST: postgres
+  CHECK_INTERVAL_SECONDS: "30"
+  CHECK_TIMEOUT_SECONDS: "5"
+  WORKER_METRICS_PORT: "8001"

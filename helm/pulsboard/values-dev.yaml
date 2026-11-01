@@ -1,0 +1,16 @@
+# Valori pentru un cluster kind; parola este un placeholder, nu un secret real.
+image:
+  repository: pulsboard
+  tag: local
+  pullPolicy: IfNotPresent
+web:
+  replicas: 1
+  service:
+    type: NodePort
+    nodePort: 30080
+worker:
+  replicas: 1
+  checkIntervalSeconds: 30
+  checkTimeoutSeconds: 5
+postgres:
+  password: change-me-helm-dev-only

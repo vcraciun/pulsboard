@@ -1,0 +1,9 @@
+PulseBoard a fost instalat.
+
+Port-forward pentru API:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "pulsboard.fullname" . }}-web 8000:8000
+
+Metricile workerului:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "pulsboard.fullname" . }}-worker 8001:8001
+
+Parola PostgreSQL din values este destinată laboratorului. Folosește un manager de secrete în producție.

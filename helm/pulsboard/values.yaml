@@ -1,0 +1,48 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: pulsboard
+  tag: local
+  pullPolicy: IfNotPresent
+
+web:
+  replicas: 2
+  service:
+    type: ClusterIP
+    port: 8000
+    nodePort: null
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+worker:
+  replicas: 1
+  checkIntervalSeconds: 30
+  checkTimeoutSeconds: 5
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+postgres:
+  database: pulsboard
+  user: pulsboard
+  password: change-me-helm-only
+  image:
+    repository: postgres
+    tag: 16-alpine
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

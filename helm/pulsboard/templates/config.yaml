@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "pulsboard.fullname" . }}-config
+  labels:
+    {{- include "pulsboard.labels" . | nindent 4 }}
+data:
+  POSTGRES_DB: {{ .Values.postgres.database | quote }}
+  POSTGRES_USER: {{ .Values.postgres.user | quote }}
+  POSTGRES_HOST: {{ include "pulsboard.fullname" . }}-postgres
+  CHECK_INTERVAL_SECONDS: {{ .Values.worker.checkIntervalSeconds | quote }}
+  CHECK_TIMEOUT_SECONDS: {{ .Values.worker.checkTimeoutSeconds | quote }}
+  WORKER_METRICS_PORT: "8001"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "pulsboard.fullname" . }}-secret
+  labels:
+    {{- include "pulsboard.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  postgres-password: {{ .Values.postgres.password | quote }}

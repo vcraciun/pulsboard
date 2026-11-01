@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pulsboard.fullname" . }}-worker
+  labels:
+    {{- include "pulsboard.labels" . | nindent 4 }}
+    app.kubernetes.io/name: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "pulsboard.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        {{- include "pulsboard.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/name: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: worker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.worker"]
+          ports:
+            - name: metrics
+              containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: {{ include "pulsboard.fullname" . }}-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pulsboard.fullname" . }}-secret
+                  key: postgres-password
+            - name: DATABASE_URL
+              value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):5432/$(POSTGRES_DB)
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pulsboard.fullname" . }}-worker
+  labels:
+    {{- include "pulsboard.labels" . | nindent 4 }}
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    {{- include "pulsboard.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/name: worker
+  ports:
+    - name: metrics
+      port: 8001
+      targetPort: metrics

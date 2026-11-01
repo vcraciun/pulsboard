@@ -101,6 +101,35 @@ docker compose --profile monitoring up --build -d
 
 Prometheus colectează `web:8000/metrics` și `worker:8001/metrics`. Datasource-ul și dashboardul **PulseBoard - privire de ansamblu** sunt provisionate automat din `monitoring/grafana/provisioning`. Regulile din `monitoring/alert_rules.yml` sunt vizibile în pagina Prometheus **Alerts**; notificările externe și Alertmanager nu sunt configurate în laborator.
 
+## Kubernetes cu kind
+
+Manifestele din `k8s/` includ namespace, ConfigMap, Secret placeholder, PostgreSQL, web, worker și Services. Baza folosește `emptyDir`, deci datele nu supraviețuiesc ștergerii podului; este o configurație de laborator.
+
+```bash
+docker build -t pulsboard:local .
+kind create cluster --name pulsboard
+kind load docker-image pulsboard:local --name pulsboard
+kubectl apply -k k8s/
+kubectl -n pulsboard rollout status deployment/postgres
+kubectl -n pulsboard rollout status deployment/web
+kubectl -n pulsboard port-forward service/web 8000:8000
+```
+
+Secretul inclus este intenționat vizibil și are doar rol de placeholder pentru kind. Nu trebuie refolosit într-un mediu real.
+
+## Helm
+
+Chartul nu are dependențe externe. Cu imaginea `pulsboard:local` încărcată în kind:
+
+```bash
+helm upgrade --install pulsboard ./helm/pulsboard \
+  --namespace pulsboard --create-namespace \
+  --values ./helm/pulsboard/values-dev.yaml
+kubectl -n pulsboard port-forward service/pulsboard-pulsboard-web 8000:8000
+```
+
+`values-dev.yaml` folosește o replică web, un NodePort și parole placeholder. Pentru alte medii, schimbă imaginea, parola și politicile de acces; ideal, secretul trebuie furnizat printr-un manager dedicat, nu prin Git.
+
 ## Limite intenționate și recomandări
 
 - Proiectul nu configurează TLS, autentificare API sau limitarea ratelor; nu expune API-ul nemodificat pe Internet în producție.
