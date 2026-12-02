@@ -1,0 +1,16 @@
+---
+# Overlay parameters. The per-host address is NOT here -- it comes from the
+# inventory as `wg_ip`, which Terraform emits in its `ansible_inventory`
+# output. One source of truth: change locals.tf, regenerate the inventory.
+wireguard_interface: wg0
+wireguard_port: 51820
+wireguard_prefix: 24
+wireguard_keepalive: 25
+
+# Hosts that form the mesh. Every member gets a [Peer] block for every other
+# member, so this is a full mesh with no hub.
+wireguard_mesh_group: all
+
+# Safety rail. The role refuses to touch a host that has no wg_ip, rather
+# than inventing one and silently creating a half-broken mesh.
+wireguard_require_ip: true

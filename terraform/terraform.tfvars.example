@@ -1,7 +1,0 @@
-# Exemplu fără credențiale reale. Preferă TF_VAR_hcloud_token în locul tokenului în fișier.
-server_name     = "pulsboard-lab"
-server_type     = "cpx32"
-location        = "fsn1"
-ssh_key_name    = "numele-cheii-tale-din-hetzner"
-allowed_ssh_cidrs = ["203.0.113.10/32"]
-allowed_web_cidrs = ["203.0.113.0/24"]

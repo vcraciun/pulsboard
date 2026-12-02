@@ -1,0 +1,30 @@
+{#
+  Rendered by roles/wireguard. Addresses come from the inventory (`wg_ip`),
+  public keys from each peer's host facts. Peers are sorted so the output is
+  stable and a no-op run really is a no-op.
+#}
+# Managed by Ansible -- roles/wireguard. Edits here are overwritten.
+#
+# This overlay exists because the four servers live in four separate Hetzner
+# projects, and Hetzner private networks are project-scoped. It replaces the
+# private network and encrypts all node-to-node traffic: etcd, kubelet,
+# Flannel VXLAN and Prometheus scrapes all ride inside this interface.
+#
+# Addresses are defined once, in the inventory. Do not hardcode them.
+[Interface]
+Address    = {{ wg_ip }}/{{ wireguard_prefix }}
+ListenPort = {{ wireguard_port }}
+PrivateKey = {{ wg_private_key }}
+{% for peer in wireguard_peers %}
+
+[Peer]
+# {{ peer }} ({{ hostvars[peer].role | default('node') }})
+PublicKey = {{ hostvars[peer].wg_public_key }}
+# A /32 per peer, deliberately. AllowedIPs is a routing table, not a hint:
+# overlapping ranges make the route ambiguous and traffic disappears.
+AllowedIPs = {{ hostvars[peer].wg_ip }}/32
+Endpoint   = {{ hostvars[peer].ansible_host }}:{{ wireguard_port }}
+# WireGuard is silent when idle; this keeps NAT and stateful firewall
+# mappings alive so the tunnel behaves as always-on.
+PersistentKeepalive = {{ wireguard_keepalive }}
+{% endfor %}

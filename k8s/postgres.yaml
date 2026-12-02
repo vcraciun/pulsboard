@@ -1,12 +1,24 @@
+# PostgreSQL as a StatefulSet with a PersistentVolumeClaim.
+#
+# This is the version taught in Kubernetes Module 3: stable identity
+# (postgres-0), stable DNS (postgres-0.postgres) and storage that survives
+# Pod deletion and rescheduling.
+#
+# Requires a default StorageClass. The lab's k3s cluster bundles one
+# (`local-path`, node-local, lab grade), so the PVC binds as soon as the Pod
+# is scheduled. A bare kubeadm cluster has none and the PVC stays Pending
+# until one exists; production would use e.g. the Hetzner CSI driver.
+#
+# The previous, Compose-equivalent version is kept in postgres-emptydir.yaml
+# for the before/after comparison. It is deliberately NOT in kustomization.yaml.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: postgres
   namespace: pulsboard
 spec:
+  serviceName: postgres
   replicas: 1
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: postgres
@@ -15,6 +27,7 @@ spec:
       labels:
         app.kubernetes.io/name: postgres
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: postgres
           image: postgres:16-alpine
@@ -37,6 +50,10 @@ spec:
                 secretKeyRef:
                   name: pulsboard-secret
                   key: postgres-password
+            # The data directory must be a subdirectory of the mount point,
+            # otherwise initdb fails on a volume containing lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
@@ -45,6 +62,8 @@ spec:
               command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
             initialDelaySeconds: 5
             periodSeconds: 5
+          # No liveness probe on purpose: a slow query must not get the
+          # database killed. Module 3 discusses why.
           resources:
             requests:
               cpu: 100m
@@ -52,16 +71,24 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
-      volumes:
-        - name: data
-          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
 ---
+# Headless Service: required by the StatefulSet's serviceName, and what
+# gives postgres-0 a stable DNS record. Clients use "postgres" as the host.
 apiVersion: v1
 kind: Service
 metadata:
   name: postgres
   namespace: pulsboard
 spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: postgres
   ports:

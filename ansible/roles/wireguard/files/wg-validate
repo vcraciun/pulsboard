@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Validate a WireGuard config file whose name Ansible chose.
+#
+# `wg-quick strip` refuses any path not named <interface>.conf:
+#   wg-quick: The config file must be a valid interface name, followed by .conf
+# Ansible's `validate:` hands the module a temp file with no such name, so the
+# check has to run against a correctly-named copy.
+#
+# Usage: wg-validate <path-to-candidate-config> [interface]
+set -euo pipefail
+
+candidate="${1:?usage: wg-validate <file> [interface]}"
+iface="${2:-wg0}"
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+install -m 600 "$candidate" "$tmpdir/$iface.conf"
+
+# Syntax, keys and peer blocks.
+wg-quick strip "$tmpdir/$iface.conf" >/dev/null
+
+# wg-quick strip tolerates an empty PublicKey, which renders when a peer's
+# host fact is missing. That produces a config that loads but routes nothing,
+# so reject it explicitly.
+if grep -qE '^[[:space:]]*PublicKey[[:space:]]*=[[:space:]]*$' "$tmpdir/$iface.conf"; then
+    echo "wg-validate: a [Peer] block has an empty PublicKey" >&2
+    exit 1
+fi
+if ! grep -qE '^[[:space:]]*PrivateKey[[:space:]]*=[[:space:]]*\S' "$tmpdir/$iface.conf"; then
+    echo "wg-validate: PrivateKey is missing or empty" >&2
+    exit 1
+fi

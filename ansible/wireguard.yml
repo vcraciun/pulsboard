@@ -1,0 +1,46 @@
+---
+# Build and maintain the WireGuard overlay that stands in for the Hetzner
+# private network the four separate projects cannot share.
+#
+#   ansible-playbook -i inventory.ini wireguard.yml --check --diff   # dry run
+#   ansible-playbook -i inventory.ini wireguard.yml                  # apply
+#   ansible-playbook -i inventory.ini wireguard.yml --tags wireguard_check
+#
+# The whole mesh must be in ONE play: the template reads every peer's public
+# key from hostvars, which only exist for hosts the play has visited.
+# Running with --limit against a single host will fail on a missing fact,
+# and that is deliberate.
+- name: WireGuard full mesh
+  hosts: all
+  become: true
+  gather_facts: true
+  serial: 0            # never batch; all peers must be known together
+
+  vars:
+    # Every other member of the mesh, in a stable order.
+    wireguard_peers: >-
+      {{ groups[wireguard_mesh_group | default('all')]
+         | difference([inventory_hostname]) | sort }}
+
+  pre_tasks:
+    - name: Refuse to run against a subset of the mesh
+      ansible.builtin.assert:
+        that: ansible_play_hosts | length == groups[wireguard_mesh_group | default('all')] | length
+        fail_msg: >-
+          This play needs the entire mesh. {{ ansible_play_hosts | length }} of
+          {{ groups[wireguard_mesh_group | default('all')] | length }} hosts are
+          in play, so at least one peer's public key would be unknown and its
+          [Peer] block would render empty. Drop --limit, or use
+          --tags wireguard_check to inspect without changing anything.
+        success_msg: "All {{ ansible_play_hosts | length }} mesh members in play."
+      run_once: true
+
+  roles:
+    - role: wireguard
+
+  post_tasks:
+    - name: Report the overlay
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} {{ wg_ip }} up, {{ wireguard_peers | length }}
+          peer(s): {{ wireguard_peers | join(', ') }}

@@ -1,0 +1,14 @@
+---
+# `wg syncconf` applies peer changes in place. A full `wg-quick down/up` would
+# drop the interface and its routes, which on these hosts means tearing the
+# path out from under k3s (API and etcd on devops-1, the kubelet and Flannel
+# on every node) mid-run. Never restart
+# the unit to pick up a peer change.
+- name: sync wireguard
+  ansible.builtin.shell:
+    cmd: >-
+      wg syncconf {{ wireguard_interface }}
+      <(wg-quick strip {{ wireguard_interface }})
+    executable: /bin/bash
+  changed_when: true
+  listen: sync wireguard

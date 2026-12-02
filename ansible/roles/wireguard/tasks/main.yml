@@ -1,0 +1,152 @@
+---
+- name: Fail fast when the inventory does not define wg_ip
+  ansible.builtin.assert:
+    that:
+      - wg_ip is defined
+      - wg_ip | ansible.utils.ipaddr
+    fail_msg: >-
+      {{ inventory_hostname }} has no usable `wg_ip`. It comes from the
+      inventory (Terraform output `ansible_inventory`). Do not hardcode it here.
+    success_msg: "{{ inventory_hostname }} -> {{ wg_ip }}"
+  when: wireguard_require_ip | bool
+  tags: [wireguard, wireguard_check]
+
+- name: Install WireGuard
+  ansible.builtin.apt:
+    name:
+      - wireguard
+      - wireguard-tools
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [wireguard]
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  tags: [wireguard]
+
+# ---------------------------------------------------------------------------
+# Keys. Generated once, per host, and never regenerated -- rotating a key
+# silently breaks the mesh until every peer is updated. `creates:` is what
+# makes this idempotent; without it the role would issue new keys on every run.
+# ---------------------------------------------------------------------------
+- name: Generate the private key, once
+  ansible.builtin.shell:
+    cmd: umask 077 && wg genkey > /etc/wireguard/privatekey
+    creates: /etc/wireguard/privatekey
+  tags: [wireguard]
+
+- name: Derive the public key, once
+  ansible.builtin.shell:
+    cmd: umask 077 && wg pubkey < /etc/wireguard/privatekey > /etc/wireguard/publickey
+    creates: /etc/wireguard/publickey
+  tags: [wireguard]
+
+- name: Enforce key permissions
+  ansible.builtin.file:
+    path: "/etc/wireguard/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - privatekey
+    - publickey
+  tags: [wireguard]
+
+- name: Read the private key
+  ansible.builtin.slurp:
+    src: /etc/wireguard/privatekey
+  register: _wg_priv
+  no_log: true
+  tags: [wireguard]
+
+- name: Read the public key
+  ansible.builtin.slurp:
+    src: /etc/wireguard/publickey
+  register: _wg_pub
+  tags: [wireguard]
+
+# Published as a host fact so the template can reach every peer's public key
+# via hostvars. This is why the play must target the whole mesh at once.
+- name: Publish the keys as facts
+  ansible.builtin.set_fact:
+    wg_private_key: "{{ _wg_priv.content | b64decode | trim }}"
+    wg_public_key: "{{ _wg_pub.content | b64decode | trim }}"
+  no_log: true
+  tags: [wireguard]
+
+- name: Show the public key (not a secret)
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} {{ wg_ip }} pubkey={{ wg_public_key }}"
+    verbosity: 1
+  tags: [wireguard]
+
+# The template carries no_log, so a failure there is opaque. Check the one
+# thing that realistically goes wrong -- a peer whose facts the play never
+# gathered -- while the error can still be read.
+- name: Verify every peer published an address and a public key
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].wg_ip is defined
+      - hostvars[item].wg_public_key is defined
+      - hostvars[item].wg_public_key | length == 44
+    fail_msg: >-
+      Peer {{ item }} has no usable wg_ip/wg_public_key. Its facts were not
+      gathered, so its [Peer] block would render empty. Run the play against
+      the whole mesh, without --limit.
+  loop: "{{ wireguard_peers }}"
+  tags: [wireguard, wireguard_check]
+
+- name: Install the config validator
+  ansible.builtin.copy:
+    src: wg-validate
+    dest: /usr/local/sbin/wg-validate
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [wireguard]
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+- name: Render the interface configuration
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: "/etc/wireguard/{{ wireguard_interface }}.conf"
+    owner: root
+    group: root
+    mode: "0600"
+    backup: true
+    # Rejects a broken file before it replaces a working one. The wrapper
+    # exists because wg-quick strip refuses a path not named <iface>.conf,
+    # which is exactly what Ansible hands to validate.
+    validate: "/usr/local/sbin/wg-validate %s {{ wireguard_interface }}"
+  no_log: true          # the file embeds the private key
+  notify: sync wireguard
+  tags: [wireguard]
+
+- name: Enable and start the interface
+  ansible.builtin.systemd_service:
+    name: "wg-quick@{{ wireguard_interface }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  tags: [wireguard]
+
+# ---------------------------------------------------------------------------
+# Verification. A mesh that is "configured" but not passing traffic is worse
+# than one that is obviously down, so prove it.
+# ---------------------------------------------------------------------------
+- name: Check reachability of every peer over the overlay
+  ansible.builtin.command:
+    cmd: "ping -c 2 -W 2 {{ hostvars[item].wg_ip }}"
+  changed_when: false
+  loop: "{{ wireguard_peers }}"
+  register: _wg_ping
+  failed_when: _wg_ping.rc != 0
+  tags: [wireguard, wireguard_check]
